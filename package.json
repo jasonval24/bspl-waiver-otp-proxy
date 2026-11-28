@@ -6,7 +6,7 @@
   "engines": { "node": ">=22.23.4 <23" },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test src/waiver-tracker-sms.test.js"
+    "test": "node --test src/waiver-tracker-sms.test.js src/ghl-diagnostics.test.js"
   },
   "dependencies": {
     "express": "^4.21.2",

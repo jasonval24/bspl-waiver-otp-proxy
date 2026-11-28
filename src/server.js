@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import { scheduleWaiverTrackerSms } from "./waiver-tracker-sms.js";
+import { describeGhlFailure, checkGhlToken } from "./ghl-diagnostics.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -137,6 +138,7 @@ async function upsertGhlContact({ fullName, phone }) {
   });
   let data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    console.error(describeGhlFailure("GHL contact upsert", res.status, data));
     res = await fetch("https://services.leadconnectorhq.com/contacts/", {
       method: "POST",
       headers: ghlHeaders(),
@@ -145,6 +147,7 @@ async function upsertGhlContact({ fullName, phone }) {
     data = await res.json().catch(() => ({}));
   }
   if (!res.ok) {
+    console.error(describeGhlFailure("GHL contact create (fallback)", res.status, data));
     const err = new Error("Could not save waiver contact");
     err.status = 502;
     err.detail = data;
@@ -225,14 +228,23 @@ function queueWaiverTrackerSms(contactId) {
   }
 }
 
-app.get("/health", (_req, res) => {
-  res.json({
+app.get("/health", async (req, res) => {
+  const out = {
     ok: true,
     twilio: Boolean(TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN),
     ghl: Boolean(GHL_TOKEN),
     thanksSms: Boolean(GHL_TOKEN),
     verifyService: VERIFY_SERVICE_SID,
-  });
+  };
+  // Opt-in live check (GET /health?deep=1): a read-only GHL call that proves the
+  // token is accepted. Always HTTP 200 so Render's health probe never restarts the
+  // service because of a CRM problem; read ghlTokenValid / ghlTokenStatus instead.
+  if (req.query?.deep === "1") {
+    const t = await checkGhlToken({ token: GHL_TOKEN, locationId: GHL_LOCATION_ID });
+    out.ghlTokenValid = t.valid;
+    out.ghlTokenStatus = t.status;
+  }
+  res.json(out);
 });
 
 app.post("/send", async (req, res) => {
